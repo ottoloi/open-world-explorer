@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Open World Explorer — the Sunshard Vale</title>
+<style>
+html,body{margin:0;height:100%;background:#0e1622;overflow:hidden;font-family:system-ui,sans-serif}
+canvas{display:block;width:100vw;height:100vh}
+</style></head><body>
+<canvas id="c" width="1280" height="800"></canvas>
+<script>
+// Open World Explorer: cross the Sunshard Vale on foot.
+// WASD/arrows or drag to move, E to talk, M for the full map.
+const cv=document.getElementById('c'),ctx=cv.getContext('2d');
+const W=3200,H=2200;
+function rng(seed){return()=>{seed|=0;seed=seed+0x6D2B79F5|0;let t=Math.imul(seed^seed>>>15,1|seed);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+const R=rng(20261224);
+const zones=[
+ {x:0,y:0,w:1500,h:1200,c:'#79b657',name:'Sunmeadow'},
+ {x:1500,y:0,w:1700,h:1000,c:'#3f7a4e',name:'Pinewood'},
+ {x:0,y:1200,w:1400,h:1000,c:'#e3c37a',name:'Amber Dunes'},
+ {x:2200,y:1000,w:1000,h:1200,c:'#dfe9f2',name:'Frostpeak'},
+ {x:1400,y:1000,w:800,h:700,c:'#8fce6e',name:'Vale Heart'}];
+const lake={x:1750,y:1250,rx:330,ry:200};
+const landmarks=[
+ {x:520,y:520,n:'Ember Village',icon:'🏠'},{x:2350,y:420,n:'Old Watchtower',icon:'🗼'},
+ {x:620,y:1750,n:'Dune Ruins',icon:'🏛️'},{x:2750,y:1550,n:'Frost Shrine',icon:'⛩️'},
+ {x:1750,y:900,n:'Stone Bridge',icon:'🌉'},{x:1050,y:1050,n:'Windmill Hill',icon:'🌬️'}];
+const trees=[],rocks=[],flowers=[];
+for(let i=0;i<420;i++)trees.push({x:R()*W,y:R()*H,s:.7+R()*.8});
+for(let i=0;i<130;i++)rocks.push({x:R()*W,y:R()*H,s:.5+R()});
+for(let i=0;i<300;i++)flowers.push({x:R()*W,y:R()*H,c:['#ff8fab','#ffd166','#c77dff','#ffffff'][i%4]});
+const shards=[];for(let i=0;i<12;i++)shards.push({x:200+R()*(W-400),y:200+R()*(H-400),got:false});
+const npcs=[
+ {x:560,y:560,n:'Mira the Baker',c:'#e5484d',line:'The Sunshards scattered again! Gather 12 and bring them to the Frost Shrine.'},
+ {x:2320,y:470,n:'Old Bram',c:'#3e8ef7',line:'From the Watchtower you can see every biome in the Vale.'},
+ {x:2780,y:1500,n:'Sister Yuki',c:'#9b5de5',line:'Bring me all 12 Sunshards and the Vale will glow again.'}];
+const player={x:520,y:640,sp:4.2,dir:1,step:0};
+let keys={},touch=null,msg='',msgT=0,showMap=false,done=false;
+const shot=window.__SHOT__||new URLSearchParams(location.search).get('shot');
+if(shot==='play'){player.x=1600;player.y=980;shards.slice(0,5).forEach(s=>s.got=true)}
+if(shot==='quest'){player.x=590;player.y=600;msg=npcs[0].n+': '+npcs[0].line;msgT=9999;shards.slice(0,3).forEach(s=>s.got=true)}
+if(shot==='map')showMap=true;
+addEventListener('keydown',e=>{keys[e.key.toLowerCase()]=true;
+ if(e.key.toLowerCase()==='m')showMap=!showMap;
+ if(e.key.toLowerCase()==='e')talk()});
+addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
+cv.addEventListener('pointerdown',e=>touch={x:e.clientX,y:e.clientY});
+cv.addEventListener('pointermove',e=>{if(touch)touch={x:e.clientX,y:e.clientY}});
+addEventListener('pointerup',()=>touch=null);
+function talk(){for(const n of npcs)if(Math.hypot(n.x-player.x,n.y-player.y)<90){
+ const got=shards.filter(s=>s.got).length;
+ msg=n.n+': '+(n===npcs[2]&&got>=12?'You did it! The Vale glows again.':n.line+' ('+got+'/12)');
+ msgT=420;if(n===npcs[2]&&got>=12)done=true;return}}
+function zoneAt(x,y){for(const z of zones)if(x>=z.x&&x<z.x+z.w&&y>=z.y&&y<z.y+z.h)return z.name;return 'Sunshard Vale'}
+function update(){
+ let dx=(keys.d||keys.arrowright?1:0)-(keys.a||keys.arrowleft?1:0);
+ let dy=(keys.s||keys.arrowdown?1:0)-(keys.w||keys.arrowup?1:0);
+ if(touch){const vx=touch.x-640,vy=touch.y-400;
+  if(Math.hypot(vx,vy)>24){dx=vx/Math.hypot(vx,vy);dy=vy/Math.hypot(vx,vy)}}
+ if(dx||dy){const m=Math.hypot(dx,dy);player.x+=dx/m*player.sp;player.y+=dy/m*player.sp;
+  player.dir=dx<0?-1:dx>0?1:player.dir;player.step++}
+ player.x=Math.max(30,Math.min(W-30,player.x));player.y=Math.max(30,Math.min(H-30,player.y));
+ for(const s of shards)if(!s.got&&Math.hypot(s.x-player.x,s.y-player.y)<34){
+  s.got=true;const g=shards.filter(q=>q.got).length;
+  msg='Sunshard '+g+'/12 collected!';msgT=240}
+ if(msgT>0)msgT--;
+}
+function drawWorld(camx,camy,scale){
+ ctx.save();ctx.scale(scale,scale);ctx.translate(-camx,-camy);
+ for(const z of zones){ctx.fillStyle=z.c;ctx.fillRect(z.x,z.y,z.w,z.h)}
+ ctx.strokeStyle='#c9a86a';ctx.lineWidth=26;ctx.lineCap='round';ctx.beginPath();
+ ctx.moveTo(520,560);ctx.quadraticCurveTo(1150,850,1750,900);
+ ctx.quadraticCurveTo(2350,1050,2750,1520);ctx.stroke();
+ ctx.fillStyle='#4aa3df';ctx.beginPath();ctx.ellipse(lake.x,lake.y,lake.rx,lake.ry,0,0,7);ctx.fill();
+ ctx.fillStyle='#8a6d3b';ctx.fillRect(1620,880,260,34);
+ for(const f of flowers){ctx.fillStyle=f.c;ctx.beginPath();ctx.arc(f.x,f.y,4,0,7);ctx.fill()}
+ for(const t of trees){ctx.fillStyle='#5b4636';ctx.fillRect(t.x-3,t.y,6,16*t.s);
+  ctx.fillStyle='#2e6b3e';ctx.beginPath();ctx.arc(t.x,t.y-14*t.s,17*t.s,0,7);ctx.fill()}
+ for(const r of rocks){ctx.fillStyle='#8d99ae';ctx.beginPath();ctx.arc(r.x,r.y,13*r.s,0,7);ctx.fill()}
+ ctx.textAlign='center';
+ for(const s of shards)if(!s.got){ctx.font='30px serif';
+  ctx.fillText('✨',s.x,s.y+Math.sin(performance.now()/300+s.x)*4)}
+ for(const l of landmarks){ctx.font='44px serif';ctx.fillText(l.icon,l.x,l.y);
+  ctx.font='bold 19px system-ui';ctx.fillStyle='#12233a';ctx.fillText(l.n,l.x,l.y+34)}
+ for(const n of npcs){ctx.fillStyle=n.c;ctx.beginPath();ctx.arc(n.x,n.y,17,0,7);ctx.fill();
+  ctx.fillStyle='#ffe0bd';ctx.beginPath();ctx.arc(n.x,n.y-20,11,0,7);ctx.fill();
+  ctx.font='bold 16px system-ui';ctx.fillStyle='#12233a';ctx.fillText(n.n,n.x,n.y+40)}
+ const bob=Math.sin(player.step/3)*3;
+ ctx.fillStyle='rgba(0,0,0,.25)';ctx.beginPath();ctx.ellipse(player.x,player.y+24,18,7,0,0,7);ctx.fill();
+ ctx.fillStyle='#ffb020';ctx.beginPath();ctx.arc(player.x,player.y+bob,19,0,7);ctx.fill();
+ ctx.fillStyle='#ffe0bd';ctx.beginPath();ctx.arc(player.x,player.y-22+bob,13,0,7);ctx.fill();
+ ctx.fillStyle='#274156';ctx.beginPath();ctx.arc(player.x,player.y-30+bob,14,Math.PI,0);ctx.fill();
+ ctx.font='22px serif';ctx.fillText('🧭',player.x+22*player.dir,player.y+6+bob);
+ ctx.restore();
+}
+function hud(){
+ const got=shards.filter(s=>s.got).length;
+ ctx.fillStyle='rgba(10,20,34,.78)';ctx.beginPath();ctx.roundRect(18,18,500,118,16);ctx.fill();
+ ctx.fillStyle='#ffffff';ctx.textAlign='left';ctx.font='bold 27px system-ui';
+ ctx.fillText('🌍 Open World Explorer',36,56);
+ ctx.font='19px system-ui';
+ ctx.fillText('📍 '+zoneAt(player.x,player.y)+'   ✨ Sunshards '+got+'/12',36,88);
+ ctx.fillText(done?'🏆 Quest complete!':'🎯 Gather 12 Sunshards, bring them to the Frost Shrine',36,116);
+ ctx.font='16px system-ui';ctx.fillStyle='rgba(255,255,255,.9)';
+ ctx.fillText('WASD / arrows / drag to walk · E talk · M map',36,792);
+ const mx=1280-252,my=18,mw=234,mh=162;
+ ctx.fillStyle='rgba(10,20,34,.8)';ctx.beginPath();ctx.roundRect(mx-8,my-8,mw+16,mh+16,14);ctx.fill();
+ for(const z of zones){ctx.fillStyle=z.c;ctx.fillRect(mx+z.x/W*mw,my+z.y/H*mh,z.w/W*mw,z.h/H*mh)}
+ ctx.fillStyle='#4aa3df';ctx.beginPath();
+ ctx.ellipse(mx+lake.x/W*mw,my+lake.y/H*mh,lake.rx/W*mw,lake.ry/H*mh,0,0,7);ctx.fill();
+ for(const l of landmarks){ctx.fillStyle='#ffffff';ctx.beginPath();
+  ctx.arc(mx+l.x/W*mw,my+l.y/H*mh,3.5,0,7);ctx.fill()}
+ ctx.fillStyle='#ffb020';ctx.strokeStyle='#12233a';ctx.beginPath();
+ ctx.arc(mx+player.x/W*mw,my+player.y/H*mh,6,0,7);ctx.fill();ctx.stroke();
+ if(msg&&msgT>0){ctx.fillStyle='rgba(10,20,34,.88)';
+  ctx.beginPath();ctx.roundRect(150,676,980,74,16);ctx.fill();
+  ctx.fillStyle='#ffffff';ctx.font='20px system-ui';ctx.textAlign='center';
+  ctx.fillText(msg,640,722)}
+ if(showMap){ctx.fillStyle='rgba(8,16,28,.96)';ctx.fillRect(0,0,1280,800);
+  ctx.fillStyle='#ffffff';ctx.font='bold 40px system-ui';ctx.textAlign='center';
+  ctx.fillText('🗺️ Map of the Sunshard Vale',640,64);
+  ctx.save();ctx.translate(90,96);ctx.beginPath();ctx.rect(0,0,1100,660);ctx.clip();
+  drawWorld(0,0,1100/W);ctx.restore();
+  ctx.font='19px system-ui';
+  ctx.fillText('Route: Ember Village → Stone Bridge → Frost Shrine · M to close',640,786)}
+}
+function frame(){update();
+ const camx=Math.max(0,Math.min(W-1280,player.x-640));
+ const camy=Math.max(0,Math.min(H-800,player.y-400));
+ ctx.clearRect(0,0,1280,800);drawWorld(camx,camy,1);hud();
+ requestAnimationFrame(frame)}
+frame();
+</script></body></html>
